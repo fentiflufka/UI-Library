@@ -1,47 +1,58 @@
--- // UI Library v1.0
--- // Копируй весь код и выполняй
+--[[
+   UI Library v2.0 — Modern & Smooth
+   Просто скопируй весь код и выполни.
+]]
 
 local Library = {}
 
--- // Сервисы
+-- Сервисы
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
 
--- // Тема
+-- Тема
 local Theme = {
-    Background = Color3.fromRGB(30, 30, 30),
-    Accent = Color3.fromRGB(0, 170, 255),
-    TextColor = Color3.fromRGB(255, 255, 255),
+    Background = Color3.fromRGB(20, 20, 26),
+    TabBar = Color3.fromRGB(30, 30, 38),
+    Accent = Color3.fromRGB(100, 130, 255),
+    AccentDark = Color3.fromRGB(70, 100, 230),
+    Element = Color3.fromRGB(40, 40, 50),
+    ElementHover = Color3.fromRGB(55, 55, 68),
+    Text = Color3.fromRGB(240, 240, 245),
+    SubText = Color3.fromRGB(170, 170, 180),
+    Danger = Color3.fromRGB(255, 85, 85),
+    Corner = UDim.new(0, 8),
+    Font = Enum.Font.GothamMedium,
+    FontBold = Enum.Font.GothamBold,
     TextSize = 14,
-    Font = Enum.Font.GothamSemibold,
-    CornerRadius = UDim.new(0, 6)
+    HeaderSize = 16,
+    SmallText = 12
 }
 
--- // Утилита: скругление углов
-local function AddCorner(obj, radius)
+-- Утилиты
+local function Corner(obj, radius)
     local c = Instance.new("UICorner")
-    c.CornerRadius = radius or Theme.CornerRadius
+    c.CornerRadius = radius or Theme.Corner
     c.Parent = obj
 end
 
--- // Утилита: создание метки
-local function CreateLabel(text, parent)
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -20, 0, 20)
-    lbl.Position = UDim2.new(0, 10, 0, 0)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = text
-    lbl.TextColor3 = Theme.TextColor
-    lbl.Font = Theme.Font
-    lbl.TextSize = Theme.TextSize
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = parent
-    return lbl
+local function Stroke(obj, color, thickness)
+    local s = Instance.new("UIStroke")
+    s.Thickness = thickness or 1
+    s.Color = color or Color3.fromRGB(10,10,15)
+    s.Transparency = 0.5
+    s.Parent = obj
 end
 
--- // Класс Window
+-- Tween-хелпер
+local function Tween(obj, props, duration, easing, direction)
+    local tweenInfo = TweenInfo.new(duration or 0.25, easing or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out)
+    local tween = TweenService:Create(obj, tweenInfo, props)
+    tween:Play()
+end
+
+-- Класс Window
 local Window = {}
 Window.__index = Window
 
@@ -49,66 +60,96 @@ function Window.new(title, parent)
     local self = setmetatable({}, Window)
     parent = parent or CoreGui
 
+    -- ScreenGui
     self.ScreenGui = Instance.new("ScreenGui")
+    self.ScreenGui.IgnoreGuiInset = true
     self.ScreenGui.Parent = parent
 
+    -- Тень (задний фон окна)
+    local shadow = Instance.new("Frame")
+    shadow.Size = UDim2.new(0, 520, 0, 400)
+    shadow.Position = UDim2.new(0.5, -260, 0.5, -200)
+    shadow.BackgroundColor3 = Color3.new(0,0,0)
+    shadow.BackgroundTransparency = 0.7
+    shadow.BorderSizePixel = 0
+    shadow.Parent = self.ScreenGui
+    Corner(shadow, UDim.new(0,10))
+    shadow.Name = "Shadow"
+
+    -- Главное окно
     self.MainFrame = Instance.new("Frame")
-    self.MainFrame.Size = UDim2.new(0, 500, 0, 380)
-    self.MainFrame.Position = UDim2.new(0.5, -250, 0.5, -190)
+    self.MainFrame.Size = UDim2.new(0, 520, 0, 400)
+    self.MainFrame.Position = UDim2.new(0.5, -260, 0.5, -200)
     self.MainFrame.BackgroundColor3 = Theme.Background
     self.MainFrame.BorderSizePixel = 0
+    self.MainFrame.ClipsDescendants = true
     self.MainFrame.Parent = self.ScreenGui
-    AddCorner(self.MainFrame)
+    Corner(self.MainFrame)
 
-    -- Заголовок
+    -- Верхняя панель
     self.TitleBar = Instance.new("Frame")
-    self.TitleBar.Size = UDim2.new(1, 0, 0, 36)
-    self.TitleBar.BackgroundColor3 = Theme.Accent
+    self.TitleBar.Size = UDim2.new(1, 0, 0, 40)
+    self.TitleBar.BackgroundColor3 = Theme.TabBar
     self.TitleBar.BorderSizePixel = 0
     self.TitleBar.Parent = self.MainFrame
-    AddCorner(self.TitleBar)
+    Corner(self.TitleBar)
+    -- скругляем только верхние углы
+    self.TitleBar.UICorner.CornerRadius = UDim.new(0, 10)
 
     local titleLabel = Instance.new("TextLabel")
-    titleLabel.Size = UDim2.new(1, -40, 1, 0)
-    titleLabel.Position = UDim2.new(0, 12, 0, 0)
+    titleLabel.Size = UDim2.new(1, -50, 1, 0)
+    titleLabel.Position = UDim2.new(0, 15, 0, 0)
     titleLabel.BackgroundTransparency = 1
     titleLabel.Text = title
-    titleLabel.TextColor3 = Theme.TextColor
-    titleLabel.Font = Enum.Font.GothamBold
-    titleLabel.TextSize = 16
+    titleLabel.TextColor3 = Theme.Text
+    titleLabel.Font = Theme.FontBold
+    titleLabel.TextSize = Theme.HeaderSize
     titleLabel.TextXAlignment = Enum.TextXAlignment.Left
     titleLabel.Parent = self.TitleBar
 
     -- Кнопка закрытия
     local closeBtn = Instance.new("TextButton")
-    closeBtn.Size = UDim2.new(0, 28, 0, 28)
-    closeBtn.Position = UDim2.new(1, -34, 0, 4)
-    closeBtn.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
+    closeBtn.Size = UDim2.new(0, 30, 0, 30)
+    closeBtn.Position = UDim2.new(1, -40, 0, 5)
+    closeBtn.BackgroundColor3 = Theme.Danger
     closeBtn.Text = "✕"
     closeBtn.TextColor3 = Color3.new(1,1,1)
-    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.Font = Theme.FontBold
     closeBtn.TextSize = 18
     closeBtn.Parent = self.TitleBar
-    AddCorner(closeBtn, UDim.new(0,6))
+    Corner(closeBtn, UDim.new(0, 8))
 
+    closeBtn.MouseEnter:Connect(function()
+        Tween(closeBtn, {BackgroundColor3 = Color3.fromRGB(255, 110, 110)}, 0.2)
+    end)
+    closeBtn.MouseLeave:Connect(function()
+        Tween(closeBtn, {BackgroundColor3 = Theme.Danger}, 0.2)
+    end)
     closeBtn.MouseButton1Click:Connect(function()
-        self.ScreenGui:Destroy()
+        Tween(self.MainFrame, {Size = UDim2.new(0,0,0,0)}, 0.2)
+        Tween(shadow, {Size = UDim2.new(0,0,0,0)}, 0.2)
+        game.Debris:AddItem(self.ScreenGui, 0.3)
     end)
 
     -- Перетаскивание
     local dragging = false
-    local dragOffset = Vector2.new()
+    local dragStartPos = nil
+    local frameStartPos = nil
     self.TitleBar.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then
             dragging = true
-            local mousePos = UserInputService:GetMouseLocation()
-            dragOffset = self.MainFrame.AbsolutePosition - mousePos
+            dragStartPos = input.Position
+            frameStartPos = self.MainFrame.Position
         end
     end)
     UserInputService.InputChanged:Connect(function(input)
         if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-            local mousePos = UserInputService:GetMouseLocation()
-            self.MainFrame.Position = UDim2.fromOffset(mousePos.X + dragOffset.X, mousePos.Y + dragOffset.Y)
+            local delta = input.Position - dragStartPos
+            self.MainFrame.Position = UDim2.new(
+                frameStartPos.X.Scale, frameStartPos.X.Offset + delta.X,
+                frameStartPos.Y.Scale, frameStartPos.Y.Offset + delta.Y
+            )
+            shadow.Position = self.MainFrame.Position + UDim2.new(0, 3, 0, 3)
         end
     end)
     UserInputService.InputEnded:Connect(function(input)
@@ -117,156 +158,212 @@ function Window.new(title, parent)
         end
     end)
 
-    -- Панель вкладок
-    self.TabButtons = Instance.new("Frame")
-    self.TabButtons.Size = UDim2.new(0, 120, 1, -36)
-    self.TabButtons.Position = UDim2.new(0, 0, 0, 36)
-    self.TabButtons.BackgroundColor3 = Theme.Background:Lerp(Color3.new(0,0,0), 0.2)
-    self.TabButtons.BorderSizePixel = 0
-    self.TabButtons.Parent = self.MainFrame
+    -- Боковая панель вкладок
+    self.TabBar = Instance.new("Frame")
+    self.TabBar.Size = UDim2.new(0, 140, 1, -40)
+    self.TabBar.Position = UDim2.new(0, 0, 0, 40)
+    self.TabBar.BackgroundColor3 = Theme.TabBar
+    self.TabBar.BorderSizePixel = 0
+    self.TabBar.Parent = self.MainFrame
 
-    self.Container = Instance.new("Frame")
-    self.Container.Size = UDim2.new(1, -120, 1, -36)
-    self.Container.Position = UDim2.new(0, 120, 0, 36)
-    self.Container.BackgroundTransparency = 1
-    self.Container.Parent = self.MainFrame
+    -- Контейнер для контента
+    self.ContentArea = Instance.new("Frame")
+    self.ContentArea.Size = UDim2.new(1, -140, 1, -40)
+    self.ContentArea.Position = UDim2.new(0, 140, 0, 40)
+    self.ContentArea.BackgroundTransparency = 1
+    self.ContentArea.ClipsDescendants = true
+    self.ContentArea.Parent = self.MainFrame
 
     self.Tabs = {}
-    self.TabList = {}
+    self.TabButtons = {}
 
-    function self:CreateTab(name)
+    -- Метод создания вкладки с иконкой (опционально)
+    function self:CreateTab(name, icon)
+        icon = icon or ""
         local tab = {}
         tab.Name = name
-        tab.Container = Instance.new("Frame")
-        tab.Container.Size = UDim2.new(1, 0, 1, 0)
-        tab.Container.BackgroundTransparency = 1
-        tab.Container.Visible = false
-        tab.Container.Parent = self.Container
 
+        -- Скроллируемое содержимое
+        tab.ScrollFrame = Instance.new("ScrollingFrame")
+        tab.ScrollFrame.Size = UDim2.new(1, 0, 1, 0)
+        tab.ScrollFrame.BackgroundTransparency = 1
+        tab.ScrollFrame.CanvasSize = UDim2.new(0,0,0,0)
+        tab.ScrollFrame.ScrollBarThickness = 4
+        tab.ScrollFrame.ScrollBarImageColor3 = Theme.Accent
+        tab.ScrollFrame.ScrollBarImageTransparency = 0.7
+        tab.ScrollFrame.Visible = false
+        tab.ScrollFrame.Parent = self.ContentArea
+        tab.ScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+
+        -- UIListLayout для авто-позиционирования элементов
+        local layout = Instance.new("UIListLayout")
+        layout.Padding = UDim.new(0, 10)
+        layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        layout.SortOrder = Enum.SortOrder.LayoutOrder
+        layout.Parent = tab.ScrollFrame
+
+        local padding = Instance.new("UIPadding")
+        padding.PaddingTop = UDim.new(0, 10)
+        padding.PaddingBottom = UDim.new(0, 10)
+        padding.PaddingLeft = UDim.new(0, 15)
+        padding.PaddingRight = UDim.new(0, 15)
+        padding.Parent = tab.ScrollFrame
+
+        -- Кнопка вкладки
         local tabBtn = Instance.new("TextButton")
-        tabBtn.Size = UDim2.new(1, -10, 0, 30)
-        tabBtn.Position = UDim2.new(0, 5, 0, 10 + (#self.Tabs * 35))
-        tabBtn.BackgroundColor3 = Theme.Background
-        tabBtn.Text = name
-        tabBtn.TextColor3 = Theme.TextColor
+        tabBtn.Size = UDim2.new(1, -10, 0, 32)
+        tabBtn.Position = UDim2.new(0, 5, 0, 10 + (#self.Tabs * 40))
+        tabBtn.BackgroundColor3 = (#self.Tabs == 0) and Theme.Accent or Theme.TabBar
+        tabBtn.Text = icon .. "  " .. name
+        tabBtn.TextColor3 = Theme.Text
         tabBtn.Font = Theme.Font
         tabBtn.TextSize = Theme.TextSize
-        tabBtn.Parent = self.TabButtons
-        AddCorner(tabBtn)
+        tabBtn.TextXAlignment = Enum.TextXAlignment.Left
+        tabBtn.Parent = self.TabBar
+        Corner(tabBtn)
 
-        tabBtn.MouseButton1Click:Connect(function()
-            for _, t in pairs(self.Tabs) do
-                t.Container.Visible = false
+        tabBtn.MouseEnter:Connect(function()
+            if tabBtn.BackgroundColor3 ~= Theme.Accent then
+                Tween(tabBtn, {BackgroundColor3 = Theme.ElementHover}, 0.2)
             end
-            tab.Container.Visible = true
+        end)
+        tabBtn.MouseLeave:Connect(function()
+            if tabBtn.BackgroundColor3 ~= Theme.Accent then
+                Tween(tabBtn, {BackgroundColor3 = Theme.TabBar}, 0.2)
+            end
+        end)
+        tabBtn.MouseButton1Click:Connect(function()
+            for _, t in ipairs(self.Tabs) do
+                t.ScrollFrame.Visible = false
+            end
+            tab.ScrollFrame.Visible = true
+            -- подсветка активной вкладки
+            for _, btn in ipairs(self.TabButtons) do
+                if btn.BackgroundColor3 == Theme.Accent then
+                    Tween(btn, {BackgroundColor3 = Theme.TabBar}, 0.2)
+                end
+            end
+            Tween(tabBtn, {BackgroundColor3 = Theme.Accent}, 0.2)
         end)
 
         table.insert(self.Tabs, tab)
+        table.insert(self.TabButtons, tabBtn)
+
         if #self.Tabs == 1 then
-            tab.Container.Visible = true
+            tab.ScrollFrame.Visible = true
         end
 
-        -- Функции добавления элементов во вкладку
+        -- Методы добавления элементов
         function tab:AddButton(text, callback)
             local btn = Instance.new("TextButton")
-            btn.Size = UDim2.new(1, -20, 0, 30)
-            btn.Position = UDim2.new(0, 10, 0, #tab.Container:GetChildren() * 35 + 10)
+            btn.Name = text
+            btn.Size = UDim2.new(1, 0, 0, 34)
             btn.BackgroundColor3 = Theme.Accent
             btn.Text = text
-            btn.TextColor3 = Theme.TextColor
-            btn.Font = Theme.Font
+            btn.TextColor3 = Color3.new(1,1,1)
+            btn.Font = Theme.FontBold
             btn.TextSize = Theme.TextSize
-            btn.Parent = tab.Container
-            AddCorner(btn)
-            btn.MouseButton1Click:Connect(callback or function() end)
-            return btn
+            btn.Parent = tab.ScrollFrame
+            Corner(btn)
+            Stroke(btn, Theme.AccentDark, 1)
+
+            btn.MouseEnter:Connect(function()
+                Tween(btn, {BackgroundColor3 = Theme.AccentDark}, 0.15)
+            end)
+            btn.MouseLeave:Connect(function()
+                Tween(btn, {BackgroundColor3 = Theme.Accent}, 0.15)
+            end)
+            btn.MouseButton1Click:Connect(function()
+                Tween(btn, {Size = UDim2.new(0.95, 0, 0, 32)}, 0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                task.wait(0.1)
+                Tween(btn, {Size = UDim2.new(1, 0, 0, 34)}, 0.1)
+                if callback then callback() end
+            end)
         end
 
         function tab:AddToggle(text, default, callback)
             local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(1, -20, 0, 30)
-            frame.Position = UDim2.new(0, 10, 0, #tab.Container:GetChildren() * 35 + 10)
+            frame.Size = UDim2.new(1, 0, 0, 28)
             frame.BackgroundTransparency = 1
-            frame.Parent = tab.Container
+            frame.Parent = tab.ScrollFrame
 
             local label = Instance.new("TextLabel")
-            label.Size = UDim2.new(1, -40, 1, 0)
+            label.Size = UDim2.new(1, -50, 1, 0)
             label.BackgroundTransparency = 1
             label.Text = text
-            label.TextColor3 = Theme.TextColor
+            label.TextColor3 = Theme.Text
             label.Font = Theme.Font
             label.TextSize = Theme.TextSize
             label.TextXAlignment = Enum.TextXAlignment.Left
             label.Parent = frame
 
-            local toggleBtn = Instance.new("TextButton")
-            toggleBtn.Size = UDim2.new(0, 36, 0, 18)
-            toggleBtn.Position = UDim2.new(1, -36, 0.5, -9)
-            toggleBtn.BackgroundColor3 = default and Theme.Accent or Color3.fromRGB(80,80,80)
-            toggleBtn.Text = ""
-            toggleBtn.Parent = frame
-            AddCorner(toggleBtn, UDim.new(1,0))
+            local toggle = Instance.new("TextButton")
+            toggle.Size = UDim2.new(0, 42, 0, 22)
+            toggle.Position = UDim2.new(1, -42, 0.5, -11)
+            toggle.BackgroundColor3 = default and Theme.Accent or Color3.fromRGB(80,80,90)
+            toggle.Text = ""
+            toggle.Parent = frame
+            Corner(toggle, UDim.new(1, 0))
 
             local dot = Instance.new("Frame")
-            dot.Size = UDim2.new(0, 14, 0, 14)
-            dot.Position = default and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
+            dot.Size = UDim2.new(0, 16, 0, 16)
+            dot.Position = default and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
             dot.BackgroundColor3 = Color3.new(1,1,1)
-            dot.Parent = toggleBtn
-            AddCorner(dot, UDim.new(1,0))
+            dot.Parent = toggle
+            Corner(dot, UDim.new(1, 0))
 
             local state = default or false
-            toggleBtn.MouseButton1Click:Connect(function()
+            toggle.MouseButton1Click:Connect(function()
                 state = not state
-                toggleBtn.BackgroundColor3 = state and Theme.Accent or Color3.fromRGB(80,80,80)
-                dot:TweenPosition(UDim2.new(state and 1 or 0, state and -16 or 2, 0.5, -7), "InOut", "Quad", 0.2)
+                Tween(toggle, {BackgroundColor3 = state and Theme.Accent or Color3.fromRGB(80,80,90)}, 0.2)
+                Tween(dot, {Position = UDim2.new(state and 1 or 0, state and -19 or 3, 0.5, -8)}, 0.2)
                 if callback then callback(state) end
             end)
 
             if callback and default then callback(default) end
-            return toggleBtn
         end
 
         function tab:AddSlider(text, min, max, default, callback)
             local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(1, -20, 0, 45)
-            frame.Position = UDim2.new(0, 10, 0, #tab.Container:GetChildren() * 35 + 10)
+            frame.Size = UDim2.new(1, 0, 0, 40)
             frame.BackgroundTransparency = 1
-            frame.Parent = tab.Container
+            frame.Parent = tab.ScrollFrame
 
             local label = Instance.new("TextLabel")
-            label.Size = UDim2.new(1, 0, 0, 20)
+            label.Size = UDim2.new(1, 0, 0, 18)
             label.BackgroundTransparency = 1
-            label.Text = text .. ": " .. tostring(default)
-            label.TextColor3 = Theme.TextColor
+            label.Text = text .. ": " .. default
+            label.TextColor3 = Theme.Text
             label.Font = Theme.Font
-            label.TextSize = Theme.TextSize
+            label.TextSize = Theme.SmallText
             label.TextXAlignment = Enum.TextXAlignment.Left
             label.Parent = frame
 
-            local sliderFrame = Instance.new("Frame")
-            sliderFrame.Size = UDim2.new(1, 0, 0, 6)
-            sliderFrame.Position = UDim2.new(0, 0, 0, 25)
-            sliderFrame.BackgroundColor3 = Color3.fromRGB(60,60,60)
-            sliderFrame.Parent = frame
-            AddCorner(sliderFrame, UDim.new(0,3))
+            local sliderBg = Instance.new("Frame")
+            sliderBg.Size = UDim2.new(1, 0, 0, 6)
+            sliderBg.Position = UDim2.new(0, 0, 1, -10)
+            sliderBg.BackgroundColor3 = Color3.fromRGB(60,60,70)
+            sliderBg.Parent = frame
+            Corner(sliderBg, UDim.new(0,3))
 
             local fill = Instance.new("Frame")
             local percent = (default - min) / (max - min)
             fill.Size = UDim2.new(percent, 0, 1, 0)
             fill.BackgroundColor3 = Theme.Accent
-            fill.Parent = sliderFrame
-            AddCorner(fill, UDim.new(0,3))
+            fill.Parent = sliderBg
+            Corner(fill, UDim.new(0,3))
 
-            local dot = Instance.new("TextButton")
-            dot.Size = UDim2.new(0, 14, 0, 14)
-            dot.Position = UDim2.new(percent, -7, 0.5, -7)
-            dot.BackgroundColor3 = Color3.new(1,1,1)
-            dot.Text = ""
-            dot.Parent = sliderFrame
-            AddCorner(dot, UDim.new(1,0))
+            local sliderDot = Instance.new("TextButton")
+            sliderDot.Size = UDim2.new(0, 16, 0, 16)
+            sliderDot.Position = UDim2.new(percent, -8, 0.5, -8)
+            sliderDot.BackgroundColor3 = Color3.new(1,1,1)
+            sliderDot.Text = ""
+            sliderDot.Parent = sliderBg
+            Corner(sliderDot, UDim.new(1,0))
+            Stroke(sliderDot, Theme.Accent, 1)
 
             local sliding = false
-            dot.MouseButton1Down:Connect(function()
+            sliderDot.MouseButton1Down:Connect(function()
                 sliding = true
             end)
             UserInputService.InputEnded:Connect(function(input)
@@ -277,89 +374,123 @@ function Window.new(title, parent)
             UserInputService.InputChanged:Connect(function(input)
                 if sliding and input.UserInputType == Enum.UserInputType.MouseMovement then
                     local mousePos = UserInputService:GetMouseLocation()
-                    local sliderAbsPos = sliderFrame.AbsolutePosition
-                    local sliderSizeX = sliderFrame.AbsoluteSize.X
-                    local relX = math.clamp((mousePos.X - sliderAbsPos.X) / sliderSizeX, 0, 1)
-                    local value = math.floor(min + (max - min) * relX)
+                    local absPos = sliderBg.AbsolutePosition
+                    local absSize = sliderBg.AbsoluteSize
+                    local relX = math.clamp((mousePos.X - absPos.X) / absSize.X, 0, 1)
+                    local value = math.floor(min + (max - min) * relX + 0.5)
                     value = math.clamp(value, min, max)
                     fill.Size = UDim2.new(relX, 0, 1, 0)
-                    dot.Position = UDim2.new(relX, -7, 0.5, -7)
-                    label.Text = text .. ": " .. tostring(value)
+                    sliderDot.Position = UDim2.new(relX, -8, 0.5, -8)
+                    label.Text = text .. ": " .. value
                     if callback then callback(value) end
                 end
             end)
-
             if callback and default then callback(default) end
         end
 
         function tab:AddDropdown(text, options, callback)
             local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(1, -20, 0, 30)
-            frame.Position = UDim2.new(0, 10, 0, #tab.Container:GetChildren() * 35 + 10)
+            frame.Size = UDim2.new(1, 0, 0, 30)
             frame.BackgroundTransparency = 1
-            frame.Parent = tab.Container
+            frame.Parent = tab.ScrollFrame
 
-            local label = CreateLabel(text, frame)
+            local label = Instance.new("TextLabel")
+            label.Size = UDim2.new(1, 0, 0, 18)
+            label.BackgroundTransparency = 1
+            label.Text = text
+            label.TextColor3 = Theme.SubText
+            label.Font = Theme.Font
+            label.TextSize = Theme.SmallText
+            label.TextXAlignment = Enum.TextXAlignment.Left
+            label.Parent = frame
 
-            local btn = Instance.new("TextButton")
-            btn.Size = UDim2.new(1, 0, 0, 30)
-            btn.Position = UDim2.new(0, 0, 0, 20)
-            btn.BackgroundColor3 = Color3.fromRGB(50,50,50)
-            btn.Text = options[1] or "Select"
-            btn.TextColor3 = Theme.TextColor
-            btn.Font = Theme.Font
-            btn.TextSize = Theme.TextSize
-            btn.Parent = frame
-            AddCorner(btn)
+            local dd = Instance.new("TextButton")
+            dd.Size = UDim2.new(1, 0, 0, 30)
+            dd.Position = UDim2.new(0, 0, 1, -30)
+            dd.BackgroundColor3 = Theme.Element
+            dd.Text = "  " .. (options[1] or "Select")
+            dd.TextColor3 = Theme.Text
+            dd.Font = Theme.Font
+            dd.TextSize = Theme.TextSize
+            dd.TextXAlignment = Enum.TextXAlignment.Left
+            dd.Parent = frame
+            Corner(dd)
 
             local list = Instance.new("Frame")
-            list.Size = UDim2.new(1, 0, 0, #options * 25)
-            list.Position = UDim2.new(0, 0, 0, 50)
-            list.BackgroundColor3 = Color3.fromRGB(40,40,40)
+            list.Size = UDim2.new(1, 0, 0, 0)
+            list.Position = UDim2.new(0, 0, 1, 2)
+            list.BackgroundColor3 = Theme.Element
+            list.ClipsDescendants = true
             list.Visible = false
             list.Parent = frame
-            AddCorner(list)
+            Corner(list)
 
-            for i, opt in ipairs(options) do
+            local listLayout = Instance.new("UIListLayout")
+            listLayout.Parent = list
+
+            local opened = false
+            dd.MouseButton1Click:Connect(function()
+                opened = not opened
+                list.Visible = opened
+                -- Анимация высоты
+                local targetHeight = opened and (#options * 25) or 0
+                Tween(list, {Size = UDim2.new(1, 0, 0, targetHeight)}, 0.25)
+            end)
+
+            for _, opt in ipairs(options) do
                 local optBtn = Instance.new("TextButton")
                 optBtn.Size = UDim2.new(1, 0, 0, 25)
-                optBtn.Position = UDim2.new(0, 0, 0, (i-1)*25)
-                optBtn.BackgroundTransparency = 1
-                optBtn.Text = opt
-                optBtn.TextColor3 = Theme.TextColor
+                optBtn.BackgroundColor3 = Theme.Element
+                optBtn.Text = "  " .. opt
+                optBtn.TextColor3 = Theme.Text
                 optBtn.Font = Theme.Font
                 optBtn.TextSize = Theme.TextSize
+                optBtn.TextXAlignment = Enum.TextXAlignment.Left
                 optBtn.Parent = list
+                Corner(optBtn)
+
+                optBtn.MouseEnter:Connect(function()
+                    Tween(optBtn, {BackgroundColor3 = Theme.ElementHover}, 0.1)
+                end)
+                optBtn.MouseLeave:Connect(function()
+                    Tween(optBtn, {BackgroundColor3 = Theme.Element}, 0.1)
+                end)
                 optBtn.MouseButton1Click:Connect(function()
-                    btn.Text = opt
-                    list.Visible = false
+                    dd.Text = "  " .. opt
+                    opened = false
+                    Tween(list, {Size = UDim2.new(1, 0, 0, 0)}, 0.2)
+                    task.delay(0.2, function() list.Visible = false end)
                     if callback then callback(opt) end
                 end)
             end
-
-            btn.MouseButton1Click:Connect(function()
-                list.Visible = not list.Visible
-            end)
         end
 
         function tab:AddKeybind(text, defaultKeyCode, callback)
             local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(1, -20, 0, 30)
-            frame.Position = UDim2.new(0, 10, 0, #tab.Container:GetChildren() * 35 + 10)
+            frame.Size = UDim2.new(1, 0, 0, 30)
             frame.BackgroundTransparency = 1
-            frame.Parent = tab.Container
+            frame.Parent = tab.ScrollFrame
 
-            local label = CreateLabel(text, frame)
+            local label = Instance.new("TextLabel")
+            label.Size = UDim2.new(1, -70, 0, 28)
+            label.BackgroundTransparency = 1
+            label.Text = text
+            label.TextColor3 = Theme.Text
+            label.Font = Theme.Font
+            label.TextSize = Theme.TextSize
+            label.TextXAlignment = Enum.TextXAlignment.Left
+            label.Parent = frame
+
             local keyBtn = Instance.new("TextButton")
-            keyBtn.Size = UDim2.new(1, 0, 0, 30)
-            keyBtn.Position = UDim2.new(0, 0, 0, 20)
-            keyBtn.BackgroundColor3 = Color3.fromRGB(50,50,50)
+            keyBtn.Size = UDim2.new(0, 60, 0, 28)
+            keyBtn.Position = UDim2.new(1, -65, 0, 0)
+            keyBtn.BackgroundColor3 = Theme.Element
             keyBtn.Text = defaultKeyCode and defaultKeyCode.Name or "None"
-            keyBtn.TextColor3 = Theme.TextColor
+            keyBtn.TextColor3 = Theme.Text
             keyBtn.Font = Theme.Font
-            keyBtn.TextSize = Theme.TextSize
+            keyBtn.TextSize = Theme.SmallText
             keyBtn.Parent = frame
-            AddCorner(keyBtn)
+            Corner(keyBtn)
 
             local binding = false
             local currentKey = defaultKeyCode
@@ -368,7 +499,8 @@ function Window.new(title, parent)
                 keyBtn.Text = "..."
             end)
 
-            UserInputService.InputBegan:Connect(function(input, gameProcessed)
+            local inputCon
+            inputCon = UserInputService.InputBegan:Connect(function(input, gameProcessed)
                 if not gameProcessed and binding then
                     if input.UserInputType == Enum.UserInputType.Keyboard then
                         currentKey = input.KeyCode
@@ -376,10 +508,8 @@ function Window.new(title, parent)
                         binding = false
                         if callback then callback(input.KeyCode) end
                     end
-                elseif not binding and input.UserInputType == Enum.UserInputType.Keyboard then
-                    if input.KeyCode == currentKey and callback then
-                        callback(input.KeyCode)
-                    end
+                elseif not binding and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == currentKey then
+                    if callback then callback(currentKey) end
                 end
             end)
         end
@@ -390,15 +520,13 @@ function Window.new(title, parent)
     return self
 end
 
--- // Экспорт библиотеки
+-- Публичные методы библиотеки
 function Library:CreateWindow(title)
-    return Window.new(title, self.Parent or CoreGui)
+    return Window.new(title, self.Parent)
 end
 
--- // Можно задать родительский GUI
 function Library:SetParent(parent)
     self.Parent = parent
 end
 
--- // Возвращаем библиотеку
 return Library
