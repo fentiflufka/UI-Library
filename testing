@@ -1,532 +1,410 @@
 --[[
-   UI Library v2.0 — Modern & Smooth
-   Просто скопируй весь код и выполни.
+	SWILL HITBOX EXPANSION ULTIMATE — МГНОВЕННОЕ УВЕЛИЧЕНИЕ + РАДУГА + SEAT CHECK + ИСЧЕЗАЮЩАЯ ESP
+	- Head или HumanoidRootPart: мгновенный размер, CanCollide = false (для Head Massless = true)
+	- ESP: 3D‑рамка + заливка, видимы ТОЛЬКО когда часть в кадре камеры
+	- Радуга: Rainbow=true включает переливание, WhatRainbow выбирает элементы (Outline/Fill/Both)
+	- SeatCheck: если true, сидящие игроки не получают увеличенный хитбокс
+	- Легит‑режим: размер зависит от полной скорости и прямой видимости (игнорируя Transp=1 / CanQuery=false)
+	- Кейбинд (_G.Keybind) включает/выключает чит, свойства восстанавливаются мгновенно
 ]]
 
-local Library = {}
+-- ================= НАСТРОЙКИ =================
+_G.HeadSize = 10                              -- максимальный размер куба
+_G.TargetPart = "HumanoidRootPart"                       -- "Head" или "HumanoidRootPart"
+_G.LegitMode = false                         -- true = размер зависит от скорости и видимости
+_G.LegitCheckVisibility = true               -- проверять прямую видимость (рейкаст)
+_G.ReferenceSpeed = 16                       -- полная скорость для максимального размера
 
--- Сервисы
+_G.RaycastIgnoreTransparency1 = true         -- игнорировать объекты с Transparency >= 1
+_G.RaycastIgnoreCanQueryFalse = true         -- игнорировать объекты с CanQuery == false
+
+_G.SeatCheck = false                         -- true = не увеличивать хитбоксы сидящих игроков
+
+_G.ESP_Enabled = true
+_G.ESP_Color = Color3.fromRGB(0, 255, 50)    -- цвет рамки (когда не радуга)
+_G.ESP_Thickness = 1.4
+_G.ESP_Transparency = 1
+
+_G.ESP_FillEnabled = true
+_G.ESP_FillColor = Color3.fromRGB(0, 255, 50) -- цвет заливки (когда не радуга)
+_G.ESP_FillTransparency = 0.7
+
+_G.Rainbow = false                           -- включить радугу
+_G.WhatRainbow = "Both"                      -- что переливается: "Outline", "Fill" или "Both"
+_G.RainbowSpeed = 1                          -- скорость смены цветов (чем больше, тем быстрее)
+
+_G.Enabled = false                            -- главный выключатель
+_G.Keybind = Enum.KeyCode.H                  -- клавиша переключения
+-- =============================================
+
 local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
-local CoreGui = game:GetService("CoreGui")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
 
--- Тема
-local Theme = {
-    Background = Color3.fromRGB(20, 20, 26),
-    TabBar = Color3.fromRGB(30, 30, 38),
-    Accent = Color3.fromRGB(100, 130, 255),
-    AccentDark = Color3.fromRGB(70, 100, 230),
-    Element = Color3.fromRGB(40, 40, 50),
-    ElementHover = Color3.fromRGB(55, 55, 68),
-    Text = Color3.fromRGB(240, 240, 245),
-    SubText = Color3.fromRGB(170, 170, 180),
-    Danger = Color3.fromRGB(255, 85, 85),
-    Corner = UDim.new(0, 8),
-    Font = Enum.Font.GothamMedium,
-    FontBold = Enum.Font.GothamBold,
-    TextSize = 14,
-    HeaderSize = 16,
-    SmallText = 12
-}
+-- Хранилище Drawing-объектов и исходных свойств
+local enemyDrawings = {}       -- player -> { lines, fillLines }
+local originalProperties = {}  -- player -> { Size, CanCollide, Massless }
 
--- Утилиты
-local function Corner(obj, radius)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = radius or Theme.Corner
-    c.Parent = obj
+-- Вспомогательные функции Drawing
+local function newLine(color, thickness, transparency)
+	local l = Drawing.new("Line")
+	l.Visible = false
+	l.Color = color
+	l.Thickness = thickness
+	l.Transparency = transparency
+	l.AlwaysOnTop = true
+	return l
 end
 
-local function Stroke(obj, color, thickness)
-    local s = Instance.new("UIStroke")
-    s.Thickness = thickness or 1
-    s.Color = color or Color3.fromRGB(10,10,15)
-    s.Transparency = 0.5
-    s.Parent = obj
+local function removeDrawings(player)
+	local data = enemyDrawings[player]
+	if data then
+		for _, line in ipairs(data.lines) do if line then line:Remove() end end
+		for _, line in ipairs(data.fillLines) do if line then line:Remove() end end
+		enemyDrawings[player] = nil
+	end
 end
 
--- Tween-хелпер
-local function Tween(obj, props, duration, easing, direction)
-    local tweenInfo = TweenInfo.new(duration or 0.25, easing or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out)
-    local tween = TweenService:Create(obj, tweenInfo, props)
-    tween:Play()
+local function initDrawings(player)
+	if player == LocalPlayer then return end
+	if not enemyDrawings[player] then
+		local lines = {}
+		for i = 1, 12 do lines[i] = newLine(_G.ESP_Color, _G.ESP_Thickness, _G.ESP_Transparency) end
+		local fillLines = {}
+		for i = 1, 6 do fillLines[i] = newLine(_G.ESP_FillColor, _G.ESP_Thickness, _G.ESP_FillTransparency) end
+		enemyDrawings[player] = { lines = lines, fillLines = fillLines }
+	end
 end
 
--- Класс Window
-local Window = {}
-Window.__index = Window
-
-function Window.new(title, parent)
-    local self = setmetatable({}, Window)
-    parent = parent or CoreGui
-
-    -- ScreenGui
-    self.ScreenGui = Instance.new("ScreenGui")
-    self.ScreenGui.IgnoreGuiInset = true
-    self.ScreenGui.Parent = parent
-
-    -- Тень (задний фон окна)
-    local shadow = Instance.new("Frame")
-    shadow.Size = UDim2.new(0, 520, 0, 400)
-    shadow.Position = UDim2.new(0.5, -260, 0.5, -200)
-    shadow.BackgroundColor3 = Color3.new(0,0,0)
-    shadow.BackgroundTransparency = 0.7
-    shadow.BorderSizePixel = 0
-    shadow.Parent = self.ScreenGui
-    Corner(shadow, UDim.new(0,10))
-    shadow.Name = "Shadow"
-
-    -- Главное окно
-    self.MainFrame = Instance.new("Frame")
-    self.MainFrame.Size = UDim2.new(0, 520, 0, 400)
-    self.MainFrame.Position = UDim2.new(0.5, -260, 0.5, -200)
-    self.MainFrame.BackgroundColor3 = Theme.Background
-    self.MainFrame.BorderSizePixel = 0
-    self.MainFrame.ClipsDescendants = true
-    self.MainFrame.Parent = self.ScreenGui
-    Corner(self.MainFrame)
-
-    -- Верхняя панель
-    self.TitleBar = Instance.new("Frame")
-    self.TitleBar.Size = UDim2.new(1, 0, 0, 40)
-    self.TitleBar.BackgroundColor3 = Theme.TabBar
-    self.TitleBar.BorderSizePixel = 0
-    self.TitleBar.Parent = self.MainFrame
-    Corner(self.TitleBar)
-    -- скругляем только верхние углы
-    self.TitleBar.UICorner.CornerRadius = UDim.new(0, 10)
-
-    local titleLabel = Instance.new("TextLabel")
-    titleLabel.Size = UDim2.new(1, -50, 1, 0)
-    titleLabel.Position = UDim2.new(0, 15, 0, 0)
-    titleLabel.BackgroundTransparency = 1
-    titleLabel.Text = title
-    titleLabel.TextColor3 = Theme.Text
-    titleLabel.Font = Theme.FontBold
-    titleLabel.TextSize = Theme.HeaderSize
-    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-    titleLabel.Parent = self.TitleBar
-
-    -- Кнопка закрытия
-    local closeBtn = Instance.new("TextButton")
-    closeBtn.Size = UDim2.new(0, 30, 0, 30)
-    closeBtn.Position = UDim2.new(1, -40, 0, 5)
-    closeBtn.BackgroundColor3 = Theme.Danger
-    closeBtn.Text = "✕"
-    closeBtn.TextColor3 = Color3.new(1,1,1)
-    closeBtn.Font = Theme.FontBold
-    closeBtn.TextSize = 18
-    closeBtn.Parent = self.TitleBar
-    Corner(closeBtn, UDim.new(0, 8))
-
-    closeBtn.MouseEnter:Connect(function()
-        Tween(closeBtn, {BackgroundColor3 = Color3.fromRGB(255, 110, 110)}, 0.2)
-    end)
-    closeBtn.MouseLeave:Connect(function()
-        Tween(closeBtn, {BackgroundColor3 = Theme.Danger}, 0.2)
-    end)
-    closeBtn.MouseButton1Click:Connect(function()
-        Tween(self.MainFrame, {Size = UDim2.new(0,0,0,0)}, 0.2)
-        Tween(shadow, {Size = UDim2.new(0,0,0,0)}, 0.2)
-        game.Debris:AddItem(self.ScreenGui, 0.3)
-    end)
-
-    -- Перетаскивание
-    local dragging = false
-    local dragStartPos = nil
-    local frameStartPos = nil
-    self.TitleBar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = true
-            dragStartPos = input.Position
-            frameStartPos = self.MainFrame.Position
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-            local delta = input.Position - dragStartPos
-            self.MainFrame.Position = UDim2.new(
-                frameStartPos.X.Scale, frameStartPos.X.Offset + delta.X,
-                frameStartPos.Y.Scale, frameStartPos.Y.Offset + delta.Y
-            )
-            shadow.Position = self.MainFrame.Position + UDim2.new(0, 3, 0, 3)
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = false
-        end
-    end)
-
-    -- Боковая панель вкладок
-    self.TabBar = Instance.new("Frame")
-    self.TabBar.Size = UDim2.new(0, 140, 1, -40)
-    self.TabBar.Position = UDim2.new(0, 0, 0, 40)
-    self.TabBar.BackgroundColor3 = Theme.TabBar
-    self.TabBar.BorderSizePixel = 0
-    self.TabBar.Parent = self.MainFrame
-
-    -- Контейнер для контента
-    self.ContentArea = Instance.new("Frame")
-    self.ContentArea.Size = UDim2.new(1, -140, 1, -40)
-    self.ContentArea.Position = UDim2.new(0, 140, 0, 40)
-    self.ContentArea.BackgroundTransparency = 1
-    self.ContentArea.ClipsDescendants = true
-    self.ContentArea.Parent = self.MainFrame
-
-    self.Tabs = {}
-    self.TabButtons = {}
-
-    -- Метод создания вкладки с иконкой (опционально)
-    function self:CreateTab(name, icon)
-        icon = icon or ""
-        local tab = {}
-        tab.Name = name
-
-        -- Скроллируемое содержимое
-        tab.ScrollFrame = Instance.new("ScrollingFrame")
-        tab.ScrollFrame.Size = UDim2.new(1, 0, 1, 0)
-        tab.ScrollFrame.BackgroundTransparency = 1
-        tab.ScrollFrame.CanvasSize = UDim2.new(0,0,0,0)
-        tab.ScrollFrame.ScrollBarThickness = 4
-        tab.ScrollFrame.ScrollBarImageColor3 = Theme.Accent
-        tab.ScrollFrame.ScrollBarImageTransparency = 0.7
-        tab.ScrollFrame.Visible = false
-        tab.ScrollFrame.Parent = self.ContentArea
-        tab.ScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-
-        -- UIListLayout для авто-позиционирования элементов
-        local layout = Instance.new("UIListLayout")
-        layout.Padding = UDim.new(0, 10)
-        layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-        layout.SortOrder = Enum.SortOrder.LayoutOrder
-        layout.Parent = tab.ScrollFrame
-
-        local padding = Instance.new("UIPadding")
-        padding.PaddingTop = UDim.new(0, 10)
-        padding.PaddingBottom = UDim.new(0, 10)
-        padding.PaddingLeft = UDim.new(0, 15)
-        padding.PaddingRight = UDim.new(0, 15)
-        padding.Parent = tab.ScrollFrame
-
-        -- Кнопка вкладки
-        local tabBtn = Instance.new("TextButton")
-        tabBtn.Size = UDim2.new(1, -10, 0, 32)
-        tabBtn.Position = UDim2.new(0, 5, 0, 10 + (#self.Tabs * 40))
-        tabBtn.BackgroundColor3 = (#self.Tabs == 0) and Theme.Accent or Theme.TabBar
-        tabBtn.Text = icon .. "  " .. name
-        tabBtn.TextColor3 = Theme.Text
-        tabBtn.Font = Theme.Font
-        tabBtn.TextSize = Theme.TextSize
-        tabBtn.TextXAlignment = Enum.TextXAlignment.Left
-        tabBtn.Parent = self.TabBar
-        Corner(tabBtn)
-
-        tabBtn.MouseEnter:Connect(function()
-            if tabBtn.BackgroundColor3 ~= Theme.Accent then
-                Tween(tabBtn, {BackgroundColor3 = Theme.ElementHover}, 0.2)
-            end
-        end)
-        tabBtn.MouseLeave:Connect(function()
-            if tabBtn.BackgroundColor3 ~= Theme.Accent then
-                Tween(tabBtn, {BackgroundColor3 = Theme.TabBar}, 0.2)
-            end
-        end)
-        tabBtn.MouseButton1Click:Connect(function()
-            for _, t in ipairs(self.Tabs) do
-                t.ScrollFrame.Visible = false
-            end
-            tab.ScrollFrame.Visible = true
-            -- подсветка активной вкладки
-            for _, btn in ipairs(self.TabButtons) do
-                if btn.BackgroundColor3 == Theme.Accent then
-                    Tween(btn, {BackgroundColor3 = Theme.TabBar}, 0.2)
-                end
-            end
-            Tween(tabBtn, {BackgroundColor3 = Theme.Accent}, 0.2)
-        end)
-
-        table.insert(self.Tabs, tab)
-        table.insert(self.TabButtons, tabBtn)
-
-        if #self.Tabs == 1 then
-            tab.ScrollFrame.Visible = true
-        end
-
-        -- Методы добавления элементов
-        function tab:AddButton(text, callback)
-            local btn = Instance.new("TextButton")
-            btn.Name = text
-            btn.Size = UDim2.new(1, 0, 0, 34)
-            btn.BackgroundColor3 = Theme.Accent
-            btn.Text = text
-            btn.TextColor3 = Color3.new(1,1,1)
-            btn.Font = Theme.FontBold
-            btn.TextSize = Theme.TextSize
-            btn.Parent = tab.ScrollFrame
-            Corner(btn)
-            Stroke(btn, Theme.AccentDark, 1)
-
-            btn.MouseEnter:Connect(function()
-                Tween(btn, {BackgroundColor3 = Theme.AccentDark}, 0.15)
-            end)
-            btn.MouseLeave:Connect(function()
-                Tween(btn, {BackgroundColor3 = Theme.Accent}, 0.15)
-            end)
-            btn.MouseButton1Click:Connect(function()
-                Tween(btn, {Size = UDim2.new(0.95, 0, 0, 32)}, 0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-                task.wait(0.1)
-                Tween(btn, {Size = UDim2.new(1, 0, 0, 34)}, 0.1)
-                if callback then callback() end
-            end)
-        end
-
-        function tab:AddToggle(text, default, callback)
-            local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(1, 0, 0, 28)
-            frame.BackgroundTransparency = 1
-            frame.Parent = tab.ScrollFrame
-
-            local label = Instance.new("TextLabel")
-            label.Size = UDim2.new(1, -50, 1, 0)
-            label.BackgroundTransparency = 1
-            label.Text = text
-            label.TextColor3 = Theme.Text
-            label.Font = Theme.Font
-            label.TextSize = Theme.TextSize
-            label.TextXAlignment = Enum.TextXAlignment.Left
-            label.Parent = frame
-
-            local toggle = Instance.new("TextButton")
-            toggle.Size = UDim2.new(0, 42, 0, 22)
-            toggle.Position = UDim2.new(1, -42, 0.5, -11)
-            toggle.BackgroundColor3 = default and Theme.Accent or Color3.fromRGB(80,80,90)
-            toggle.Text = ""
-            toggle.Parent = frame
-            Corner(toggle, UDim.new(1, 0))
-
-            local dot = Instance.new("Frame")
-            dot.Size = UDim2.new(0, 16, 0, 16)
-            dot.Position = default and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
-            dot.BackgroundColor3 = Color3.new(1,1,1)
-            dot.Parent = toggle
-            Corner(dot, UDim.new(1, 0))
-
-            local state = default or false
-            toggle.MouseButton1Click:Connect(function()
-                state = not state
-                Tween(toggle, {BackgroundColor3 = state and Theme.Accent or Color3.fromRGB(80,80,90)}, 0.2)
-                Tween(dot, {Position = UDim2.new(state and 1 or 0, state and -19 or 3, 0.5, -8)}, 0.2)
-                if callback then callback(state) end
-            end)
-
-            if callback and default then callback(default) end
-        end
-
-        function tab:AddSlider(text, min, max, default, callback)
-            local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(1, 0, 0, 40)
-            frame.BackgroundTransparency = 1
-            frame.Parent = tab.ScrollFrame
-
-            local label = Instance.new("TextLabel")
-            label.Size = UDim2.new(1, 0, 0, 18)
-            label.BackgroundTransparency = 1
-            label.Text = text .. ": " .. default
-            label.TextColor3 = Theme.Text
-            label.Font = Theme.Font
-            label.TextSize = Theme.SmallText
-            label.TextXAlignment = Enum.TextXAlignment.Left
-            label.Parent = frame
-
-            local sliderBg = Instance.new("Frame")
-            sliderBg.Size = UDim2.new(1, 0, 0, 6)
-            sliderBg.Position = UDim2.new(0, 0, 1, -10)
-            sliderBg.BackgroundColor3 = Color3.fromRGB(60,60,70)
-            sliderBg.Parent = frame
-            Corner(sliderBg, UDim.new(0,3))
-
-            local fill = Instance.new("Frame")
-            local percent = (default - min) / (max - min)
-            fill.Size = UDim2.new(percent, 0, 1, 0)
-            fill.BackgroundColor3 = Theme.Accent
-            fill.Parent = sliderBg
-            Corner(fill, UDim.new(0,3))
-
-            local sliderDot = Instance.new("TextButton")
-            sliderDot.Size = UDim2.new(0, 16, 0, 16)
-            sliderDot.Position = UDim2.new(percent, -8, 0.5, -8)
-            sliderDot.BackgroundColor3 = Color3.new(1,1,1)
-            sliderDot.Text = ""
-            sliderDot.Parent = sliderBg
-            Corner(sliderDot, UDim.new(1,0))
-            Stroke(sliderDot, Theme.Accent, 1)
-
-            local sliding = false
-            sliderDot.MouseButton1Down:Connect(function()
-                sliding = true
-            end)
-            UserInputService.InputEnded:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 then
-                    sliding = false
-                end
-            end)
-            UserInputService.InputChanged:Connect(function(input)
-                if sliding and input.UserInputType == Enum.UserInputType.MouseMovement then
-                    local mousePos = UserInputService:GetMouseLocation()
-                    local absPos = sliderBg.AbsolutePosition
-                    local absSize = sliderBg.AbsoluteSize
-                    local relX = math.clamp((mousePos.X - absPos.X) / absSize.X, 0, 1)
-                    local value = math.floor(min + (max - min) * relX + 0.5)
-                    value = math.clamp(value, min, max)
-                    fill.Size = UDim2.new(relX, 0, 1, 0)
-                    sliderDot.Position = UDim2.new(relX, -8, 0.5, -8)
-                    label.Text = text .. ": " .. value
-                    if callback then callback(value) end
-                end
-            end)
-            if callback and default then callback(default) end
-        end
-
-        function tab:AddDropdown(text, options, callback)
-            local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(1, 0, 0, 30)
-            frame.BackgroundTransparency = 1
-            frame.Parent = tab.ScrollFrame
-
-            local label = Instance.new("TextLabel")
-            label.Size = UDim2.new(1, 0, 0, 18)
-            label.BackgroundTransparency = 1
-            label.Text = text
-            label.TextColor3 = Theme.SubText
-            label.Font = Theme.Font
-            label.TextSize = Theme.SmallText
-            label.TextXAlignment = Enum.TextXAlignment.Left
-            label.Parent = frame
-
-            local dd = Instance.new("TextButton")
-            dd.Size = UDim2.new(1, 0, 0, 30)
-            dd.Position = UDim2.new(0, 0, 1, -30)
-            dd.BackgroundColor3 = Theme.Element
-            dd.Text = "  " .. (options[1] or "Select")
-            dd.TextColor3 = Theme.Text
-            dd.Font = Theme.Font
-            dd.TextSize = Theme.TextSize
-            dd.TextXAlignment = Enum.TextXAlignment.Left
-            dd.Parent = frame
-            Corner(dd)
-
-            local list = Instance.new("Frame")
-            list.Size = UDim2.new(1, 0, 0, 0)
-            list.Position = UDim2.new(0, 0, 1, 2)
-            list.BackgroundColor3 = Theme.Element
-            list.ClipsDescendants = true
-            list.Visible = false
-            list.Parent = frame
-            Corner(list)
-
-            local listLayout = Instance.new("UIListLayout")
-            listLayout.Parent = list
-
-            local opened = false
-            dd.MouseButton1Click:Connect(function()
-                opened = not opened
-                list.Visible = opened
-                -- Анимация высоты
-                local targetHeight = opened and (#options * 25) or 0
-                Tween(list, {Size = UDim2.new(1, 0, 0, targetHeight)}, 0.25)
-            end)
-
-            for _, opt in ipairs(options) do
-                local optBtn = Instance.new("TextButton")
-                optBtn.Size = UDim2.new(1, 0, 0, 25)
-                optBtn.BackgroundColor3 = Theme.Element
-                optBtn.Text = "  " .. opt
-                optBtn.TextColor3 = Theme.Text
-                optBtn.Font = Theme.Font
-                optBtn.TextSize = Theme.TextSize
-                optBtn.TextXAlignment = Enum.TextXAlignment.Left
-                optBtn.Parent = list
-                Corner(optBtn)
-
-                optBtn.MouseEnter:Connect(function()
-                    Tween(optBtn, {BackgroundColor3 = Theme.ElementHover}, 0.1)
-                end)
-                optBtn.MouseLeave:Connect(function()
-                    Tween(optBtn, {BackgroundColor3 = Theme.Element}, 0.1)
-                end)
-                optBtn.MouseButton1Click:Connect(function()
-                    dd.Text = "  " .. opt
-                    opened = false
-                    Tween(list, {Size = UDim2.new(1, 0, 0, 0)}, 0.2)
-                    task.delay(0.2, function() list.Visible = false end)
-                    if callback then callback(opt) end
-                end)
-            end
-        end
-
-        function tab:AddKeybind(text, defaultKeyCode, callback)
-            local frame = Instance.new("Frame")
-            frame.Size = UDim2.new(1, 0, 0, 30)
-            frame.BackgroundTransparency = 1
-            frame.Parent = tab.ScrollFrame
-
-            local label = Instance.new("TextLabel")
-            label.Size = UDim2.new(1, -70, 0, 28)
-            label.BackgroundTransparency = 1
-            label.Text = text
-            label.TextColor3 = Theme.Text
-            label.Font = Theme.Font
-            label.TextSize = Theme.TextSize
-            label.TextXAlignment = Enum.TextXAlignment.Left
-            label.Parent = frame
-
-            local keyBtn = Instance.new("TextButton")
-            keyBtn.Size = UDim2.new(0, 60, 0, 28)
-            keyBtn.Position = UDim2.new(1, -65, 0, 0)
-            keyBtn.BackgroundColor3 = Theme.Element
-            keyBtn.Text = defaultKeyCode and defaultKeyCode.Name or "None"
-            keyBtn.TextColor3 = Theme.Text
-            keyBtn.Font = Theme.Font
-            keyBtn.TextSize = Theme.SmallText
-            keyBtn.Parent = frame
-            Corner(keyBtn)
-
-            local binding = false
-            local currentKey = defaultKeyCode
-            keyBtn.MouseButton1Click:Connect(function()
-                binding = true
-                keyBtn.Text = "..."
-            end)
-
-            local inputCon
-            inputCon = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-                if not gameProcessed and binding then
-                    if input.UserInputType == Enum.UserInputType.Keyboard then
-                        currentKey = input.KeyCode
-                        keyBtn.Text = input.KeyCode.Name
-                        binding = false
-                        if callback then callback(input.KeyCode) end
-                    end
-                elseif not binding and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == currentKey then
-                    if callback then callback(currentKey) end
-                end
-            end)
-        end
-
-        return tab
-    end
-
-    return self
+-- Сохранение исходных свойств (размер, CanCollide, Massless)
+local function saveOriginal(player, part)
+	if not originalProperties[player] then
+		originalProperties[player] = {
+			Size = part.Size,
+			CanCollide = part.CanCollide,
+			Massless = part.Massless
+		}
+	end
 end
 
--- Публичные методы библиотеки
-function Library:CreateWindow(title)
-    return Window.new(title, self.Parent)
+-- Мгновенное восстановление исходного состояния
+local function restoreOriginal(player)
+	local char = player.Character
+	if not char then return end
+	local part = char:FindFirstChild(_G.TargetPart)
+	if not part then return end
+
+	local orig = originalProperties[player]
+	if not orig then return end
+
+	part.Size = orig.Size
+	part.CanCollide = orig.CanCollide
+	part.Massless = orig.Massless
+
+	originalProperties[player] = nil
+	removeDrawings(player)
 end
 
-function Library:SetParent(parent)
-    self.Parent = parent
+-- Проверка видимости через рейкаст с игнорированием прозрачных/CanQuery объектов
+local function isTargetVisible(targetPart)
+	if not targetPart then return false end
+
+	local camPos = Camera.CFrame.Position
+	local targetPos = targetPart.Position
+	local direction = (targetPos - camPos)
+	local distance = direction.Magnitude
+	if distance == 0 then return true end
+	direction = direction.Unit
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Blacklist
+	rayParams.FilterDescendantsInstances = { LocalPlayer.Character, targetPart.Parent }
+
+	local remainingDistance = distance
+	local origin = camPos
+
+	for _ = 1, 10 do
+		local ray = workspace:Raycast(origin, direction * remainingDistance, rayParams)
+		if not ray then
+			return true
+		end
+
+		local instance = ray.Instance
+		if instance:IsA("BasePart") then
+			local ignore = false
+			if _G.RaycastIgnoreTransparency1 and instance.Transparency >= 1 then
+				ignore = true
+			end
+			if _G.RaycastIgnoreCanQueryFalse and instance.CanQuery == false then
+				ignore = true
+			end
+
+			if ignore then
+				local newBlacklist = { LocalPlayer.Character, targetPart.Parent }
+				for _, v in ipairs(rayParams.FilterDescendantsInstances) do
+					table.insert(newBlacklist, v)
+				end
+				table.insert(newBlacklist, instance)
+				rayParams.FilterDescendantsInstances = newBlacklist
+
+				local hitPoint = ray.Position
+				local travelled = (hitPoint - origin).Magnitude
+				remainingDistance = remainingDistance - travelled
+				if remainingDistance <= 0.01 then
+					return true
+				end
+				origin = hitPoint
+			else
+				return false
+			end
+		else
+			return false
+		end
+	end
+
+	return false
 end
 
-return Library
+-- HSV -> Color3 для радуги
+local function HSVtoColor3(h, s, v)
+	h = h % 1
+	local r, g, b
+	local i = math.floor(h * 6)
+	local f = h * 6 - i
+	local p = v * (1 - s)
+	local q = v * (1 - f * s)
+	local t = v * (1 - (1 - f) * s)
+	local m = i % 6
+	if m == 0 then r, g, b = v, t, p
+	elseif m == 1 then r, g, b = q, v, p
+	elseif m == 2 then r, g, b = p, v, t
+	elseif m == 3 then r, g, b = p, q, v
+	elseif m == 4 then r, g, b = t, p, v
+	elseif m == 5 then r, g, b = v, p, q
+	end
+	return Color3.new(r, g, b)
+end
+
+-- Обновление ESP (только если часть видна камерой)
+local function updateESP(player)
+	local data = enemyDrawings[player]
+	if not data then return end
+
+	local char = player.Character
+	if not char then
+		for _, line in ipairs(data.lines) do line.Visible = false end
+		for _, line in ipairs(data.fillLines) do line.Visible = false end
+		return
+	end
+
+	local part = char:FindFirstChild(_G.TargetPart)
+	if not part or not part:IsA("BasePart") then
+		for _, line in ipairs(data.lines) do line.Visible = false end
+		for _, line in ipairs(data.fillLines) do line.Visible = false end
+		return
+	end
+
+	local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
+	if not onScreen then
+		for _, line in ipairs(data.lines) do line.Visible = false end
+		for _, line in ipairs(data.fillLines) do line.Visible = false end
+		return
+	end
+
+	local cf = part.CFrame
+	local half = part.Size / 2
+
+	local corners = {
+		Top1 = (cf * CFrame.new(-half.X,  half.Y, -half.Z)).Position,
+		Top2 = (cf * CFrame.new(-half.X,  half.Y,  half.Z)).Position,
+		Top3 = (cf * CFrame.new( half.X,  half.Y,  half.Z)).Position,
+		Top4 = (cf * CFrame.new( half.X,  half.Y, -half.Z)).Position,
+		Bottom1 = (cf * CFrame.new(-half.X, -half.Y, -half.Z)).Position,
+		Bottom2 = (cf * CFrame.new(-half.X, -half.Y,  half.Z)).Position,
+		Bottom3 = (cf * CFrame.new( half.X, -half.Y,  half.Z)).Position,
+		Bottom4 = (cf * CFrame.new( half.X, -half.Y, -half.Z)).Position,
+	}
+
+	local projected = {}
+	for name, wPos in pairs(corners) do
+		local sPos, _ = Camera:WorldToViewportPoint(wPos)
+		projected[name] = Vector2.new(sPos.X, sPos.Y)
+	end
+
+	-- 12 рёбер
+	local l = data.lines
+	l[1].From, l[1].To = projected.Top1, projected.Top2
+	l[2].From, l[2].To = projected.Top2, projected.Top3
+	l[3].From, l[3].To = projected.Top3, projected.Top4
+	l[4].From, l[4].To = projected.Top4, projected.Top1
+	l[5].From, l[5].To = projected.Bottom1, projected.Bottom2
+	l[6].From, l[6].To = projected.Bottom2, projected.Bottom3
+	l[7].From, l[7].To = projected.Bottom3, projected.Bottom4
+	l[8].From, l[8].To = projected.Bottom4, projected.Bottom1
+	l[9].From, l[9].To = projected.Bottom1, projected.Top1
+	l[10].From, l[10].To = projected.Bottom2, projected.Top2
+	l[11].From, l[11].To = projected.Bottom3, projected.Top3
+	l[12].From, l[12].To = projected.Bottom4, projected.Top4
+	for _, line in ipairs(l) do line.Visible = true end
+
+	-- Заливка (диагонали)
+	if _G.ESP_FillEnabled then
+		local f = data.fillLines
+		f[1].From, f[1].To = projected.Top1, projected.Top3
+		f[2].From, f[2].To = projected.Top2, projected.Top4
+		f[3].From, f[3].To = projected.Bottom1, projected.Bottom3
+		f[4].From, f[4].To = projected.Bottom2, projected.Bottom4
+		f[5].From, f[5].To = projected.Bottom1, projected.Top3
+		f[6].From, f[6].To = projected.Bottom3, projected.Top1
+		for _, line in ipairs(f) do line.Visible = true end
+	else
+		for _, line in ipairs(data.fillLines) do line.Visible = false end
+	end
+end
+
+-- Keybind
+UIS.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	if input.KeyCode == _G.Keybind then
+		_G.Enabled = not _G.Enabled
+		if not _G.Enabled then
+			-- Мгновенно восстанавливаем всё и убираем ESP
+			for _, player in ipairs(Players:GetPlayers()) do
+				if player ~= LocalPlayer then
+					pcall(function() restoreOriginal(player) end)
+				end
+			end
+		end
+	end
+end)
+
+-- Главный цикл
+RunService.RenderStepped:Connect(function()
+	local fullSize = Vector3.new(_G.HeadSize, _G.HeadSize, _G.HeadSize)
+	local isHead = (_G.TargetPart == "Head")
+
+	-- Вычисляем текущий цвет радуги, если нужно
+	local rainbowColor
+	if _G.Rainbow then
+		local hue = (tick() * _G.RainbowSpeed) % 1
+		rainbowColor = HSVtoColor3(hue, 1, 1)
+	end
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			pcall(function()
+				local char = player.Character
+				if not char then
+					removeDrawings(player)
+					originalProperties[player] = nil
+					return
+				end
+
+				local part = char:FindFirstChild(_G.TargetPart)
+				if not part then
+					removeDrawings(player)
+					originalProperties[player] = nil
+					return
+				end
+
+				-- Сохраняем исходные свойства однократно
+				saveOriginal(player, part)
+
+				if _G.Enabled then
+					local desiredSize = fullSize
+
+					if _G.LegitMode then
+						-- Определяем скорость (полная Velocity)
+						local hrp = char:FindFirstChild("HumanoidRootPart")
+						local speed = hrp and hrp.Velocity.Magnitude or 0
+						local factor = math.clamp(speed / _G.ReferenceSpeed, 0, 1)
+
+						-- Проверка видимости
+						local visible = true
+						if _G.LegitCheckVisibility then
+							local ok, result = pcall(function() return isTargetVisible(part) end)
+							visible = ok and result
+						end
+
+						if visible then
+							local orig = originalProperties[player].Size
+							desiredSize = orig:Lerp(fullSize, factor)
+						else
+							desiredSize = originalProperties[player].Size
+						end
+					end
+
+					-- SeatCheck: если игрок сидит, не увеличиваем хитбокс
+					if _G.SeatCheck then
+						local humanoid = char:FindFirstChildOfClass("Humanoid")
+						if humanoid and humanoid.SeatPart then
+							desiredSize = originalProperties[player].Size
+						end
+					end
+
+					-- Мгновенная установка размера
+					part.Size = desiredSize
+					part.CanCollide = false
+					if isHead then
+						part.Massless = true
+					end
+
+					-- Обновляем ESP (если часть видна камерой)
+					if _G.ESP_Enabled then
+						initDrawings(player)
+						updateESP(player)
+
+						-- Применяем цвета с учётом радуги
+						local data = enemyDrawings[player]
+						if data then
+							local what = _G.WhatRainbow or "Both"
+							local rainbow = _G.Rainbow
+
+							for _, line in ipairs(data.lines) do
+								if rainbow and (what == "Both" or what == "Outline") then
+									line.Color = rainbowColor
+								else
+									line.Color = _G.ESP_Color
+								end
+								line.Thickness = _G.ESP_Thickness
+								line.Transparency = _G.ESP_Transparency
+							end
+							for _, line in ipairs(data.fillLines) do
+								if rainbow and (what == "Both" or what == "Fill") then
+									line.Color = rainbowColor
+								else
+									line.Color = _G.ESP_FillColor
+								end
+								line.Thickness = _G.ESP_Thickness
+								line.Transparency = _G.ESP_FillTransparency
+							end
+						end
+					else
+						removeDrawings(player)
+					end
+				else
+					-- Чит выключен — если ещё не восстановили, мгновенно восстанавливаем
+					if originalProperties[player] then
+						restoreOriginal(player)
+					end
+				end
+			end)
+		end
+	end
+end)
+
+-- Очистка при выходе игрока
+Players.PlayerRemoving:Connect(function(player)
+	removeDrawings(player)
+	originalProperties[player] = nil
+end)
+
+-- Очистка при телепорте
+LocalPlayer.OnTeleport:Connect(function()
+	for player, _ in pairs(enemyDrawings) do
+		removeDrawings(player)
+	end
+	originalProperties = {}
+end)
