@@ -1,410 +1,354 @@
---[[
-	SWILL HITBOX EXPANSION ULTIMATE — МГНОВЕННОЕ УВЕЛИЧЕНИЕ + РАДУГА + SEAT CHECK + ИСЧЕЗАЮЩАЯ ESP
-	- Head или HumanoidRootPart: мгновенный размер, CanCollide = false (для Head Massless = true)
-	- ESP: 3D‑рамка + заливка, видимы ТОЛЬКО когда часть в кадре камеры
-	- Радуга: Rainbow=true включает переливание, WhatRainbow выбирает элементы (Outline/Fill/Both)
-	- SeatCheck: если true, сидящие игроки не получают увеличенный хитбокс
-	- Легит‑режим: размер зависит от полной скорости и прямой видимости (игнорируя Transp=1 / CanQuery=false)
-	- Кейбинд (_G.Keybind) включает/выключает чит, свойства восстанавливаются мгновенно
-]]
+-- SWILL Hitbox Module
+-- Usage:
+--   local HitboxModule = loadstring(game:HttpGet("RAW_GITHUB_URL"))()
+--   HitboxModule.Start(settings)      -- settings - таблица с настройками
+--   HitboxModule.UpdateSettings(settings)  -- обновить на лету
+--   HitboxModule.Stop()               -- полностью выключить и восстановить части
+--   HitboxModule.Cleanup()            -- удалить все объекты Drawing
 
--- ================= НАСТРОЙКИ =================
-_G.HeadSize = 10                              -- максимальный размер куба
-_G.TargetPart = "HumanoidRootPart"                       -- "Head" или "HumanoidRootPart"
-_G.LegitMode = false                         -- true = размер зависит от скорости и видимости
-_G.LegitCheckVisibility = true               -- проверять прямую видимость (рейкаст)
-_G.ReferenceSpeed = 16                       -- полная скорость для максимального размера
-
-_G.RaycastIgnoreTransparency1 = true         -- игнорировать объекты с Transparency >= 1
-_G.RaycastIgnoreCanQueryFalse = true         -- игнорировать объекты с CanQuery == false
-
-_G.SeatCheck = false                         -- true = не увеличивать хитбоксы сидящих игроков
-
-_G.ESP_Enabled = true
-_G.ESP_Color = Color3.fromRGB(0, 255, 50)    -- цвет рамки (когда не радуга)
-_G.ESP_Thickness = 1.4
-_G.ESP_Transparency = 1
-
-_G.ESP_FillEnabled = true
-_G.ESP_FillColor = Color3.fromRGB(0, 255, 50) -- цвет заливки (когда не радуга)
-_G.ESP_FillTransparency = 0.7
-
-_G.Rainbow = false                           -- включить радугу
-_G.WhatRainbow = "Both"                      -- что переливается: "Outline", "Fill" или "Both"
-_G.RainbowSpeed = 1                          -- скорость смены цветов (чем больше, тем быстрее)
-
-_G.Enabled = false                            -- главный выключатель
-_G.Keybind = Enum.KeyCode.H                  -- клавиша переключения
--- =============================================
-
+local HitboxModule = {}
 local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local Camera = workspace.CurrentCamera
 local RunService = game:GetService("RunService")
-local UIS = game:GetService("UserInputService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Camera = Workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
 
--- Хранилище Drawing-объектов и исходных свойств
-local enemyDrawings = {}       -- player -> { lines, fillLines }
-local originalProperties = {}  -- player -> { Size, CanCollide, Massless }
+-- Внутренние переменные
+local connection = nil
+local enemyDrawings = {}
+local originalProperties = {}
+local settings = {
+    Enabled = false,
+    TargetPart = "Head",
+    Size = 10,
+    Legit = false,
+    SeatCheck = false,
+    ESP_Enabled = true,
+    ESP_Thickness = 2,
+    ESP_Transparency = 0.5,
+    ESP_OutlineColor = Color3.fromRGB(255, 255, 255),
+    ESP_FillColor = Color3.fromRGB(255, 255, 255),
+    ESP_Filled = false,
+    Rainbow = false,
+    RainbowSpeed = 1,
+    RainbowTargets = {"Fill", "Outline"}
+}
 
--- Вспомогательные функции Drawing
+-- Проверка наличия Drawing
+local Drawing = nil
+pcall(function() Drawing = _G.Drawing or Drawing end)
+local useDrawing = (Drawing ~= nil and type(Drawing.new) == "function")
+
+-- Утилиты
 local function newLine(color, thickness, transparency)
-	local l = Drawing.new("Line")
-	l.Visible = false
-	l.Color = color
-	l.Thickness = thickness
-	l.Transparency = transparency
-	l.AlwaysOnTop = true
-	return l
+    if not useDrawing then return end
+    local l = Drawing.new("Line")
+    l.Visible = false
+    l.Color = color
+    l.Thickness = thickness
+    l.Transparency = transparency
+    l.AlwaysOnTop = true
+    return l
 end
 
 local function removeDrawings(player)
-	local data = enemyDrawings[player]
-	if data then
-		for _, line in ipairs(data.lines) do if line then line:Remove() end end
-		for _, line in ipairs(data.fillLines) do if line then line:Remove() end end
-		enemyDrawings[player] = nil
-	end
+    local data = enemyDrawings[player]
+    if data then
+        for _, line in ipairs(data.lines) do if line then line:Remove() end end
+        for _, line in ipairs(data.fillLines) do if line then line:Remove() end end
+        enemyDrawings[player] = nil
+    end
 end
 
 local function initDrawings(player)
-	if player == LocalPlayer then return end
-	if not enemyDrawings[player] then
-		local lines = {}
-		for i = 1, 12 do lines[i] = newLine(_G.ESP_Color, _G.ESP_Thickness, _G.ESP_Transparency) end
-		local fillLines = {}
-		for i = 1, 6 do fillLines[i] = newLine(_G.ESP_FillColor, _G.ESP_Thickness, _G.ESP_FillTransparency) end
-		enemyDrawings[player] = { lines = lines, fillLines = fillLines }
-	end
+    if not useDrawing or not settings.ESP_Enabled then return end
+    if not enemyDrawings[player] then
+        local lines = {}
+        for i = 1, 12 do lines[i] = newLine(settings.ESP_OutlineColor, settings.ESP_Thickness, settings.ESP_Transparency) end
+        local fillLines = {}
+        for i = 1, 6 do fillLines[i] = newLine(settings.ESP_FillColor, settings.ESP_Thickness, settings.ESP_Transparency) end
+        enemyDrawings[player] = { lines = lines, fillLines = fillLines }
+    end
 end
 
--- Сохранение исходных свойств (размер, CanCollide, Massless)
 local function saveOriginal(player, part)
-	if not originalProperties[player] then
-		originalProperties[player] = {
-			Size = part.Size,
-			CanCollide = part.CanCollide,
-			Massless = part.Massless
-		}
-	end
+    if not originalProperties[player] then
+        originalProperties[player] = {
+            Size = part.Size,
+            CanCollide = part.CanCollide,
+            Massless = part.Massless,
+            Transparency = part.Transparency
+        }
+    end
 end
 
--- Мгновенное восстановление исходного состояния
 local function restoreOriginal(player)
-	local char = player.Character
-	if not char then return end
-	local part = char:FindFirstChild(_G.TargetPart)
-	if not part then return end
-
-	local orig = originalProperties[player]
-	if not orig then return end
-
-	part.Size = orig.Size
-	part.CanCollide = orig.CanCollide
-	part.Massless = orig.Massless
-
-	originalProperties[player] = nil
-	removeDrawings(player)
+    local char = player.Character
+    if not char then return end
+    local part = char:FindFirstChild(settings.TargetPart)
+    if not part then return end
+    local orig = originalProperties[player]
+    if not orig then return end
+    part.Size = orig.Size
+    part.CanCollide = orig.CanCollide
+    part.Massless = orig.Massless
+    part.Transparency = orig.Transparency
+    originalProperties[player] = nil
+    removeDrawings(player)
 end
 
--- Проверка видимости через рейкаст с игнорированием прозрачных/CanQuery объектов
-local function isTargetVisible(targetPart)
-	if not targetPart then return false end
-
-	local camPos = Camera.CFrame.Position
-	local targetPos = targetPart.Position
-	local direction = (targetPos - camPos)
-	local distance = direction.Magnitude
-	if distance == 0 then return true end
-	direction = direction.Unit
-
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Blacklist
-	rayParams.FilterDescendantsInstances = { LocalPlayer.Character, targetPart.Parent }
-
-	local remainingDistance = distance
-	local origin = camPos
-
-	for _ = 1, 10 do
-		local ray = workspace:Raycast(origin, direction * remainingDistance, rayParams)
-		if not ray then
-			return true
-		end
-
-		local instance = ray.Instance
-		if instance:IsA("BasePart") then
-			local ignore = false
-			if _G.RaycastIgnoreTransparency1 and instance.Transparency >= 1 then
-				ignore = true
-			end
-			if _G.RaycastIgnoreCanQueryFalse and instance.CanQuery == false then
-				ignore = true
-			end
-
-			if ignore then
-				local newBlacklist = { LocalPlayer.Character, targetPart.Parent }
-				for _, v in ipairs(rayParams.FilterDescendantsInstances) do
-					table.insert(newBlacklist, v)
-				end
-				table.insert(newBlacklist, instance)
-				rayParams.FilterDescendantsInstances = newBlacklist
-
-				local hitPoint = ray.Position
-				local travelled = (hitPoint - origin).Magnitude
-				remainingDistance = remainingDistance - travelled
-				if remainingDistance <= 0.01 then
-					return true
-				end
-				origin = hitPoint
-			else
-				return false
-			end
-		else
-			return false
-		end
-	end
-
-	return false
+local function isTargetVisibleLegit(targetPart)
+    if not targetPart then return false end
+    local camPos = Camera.CFrame.Position
+    local targetPos = targetPart.Position
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Blacklist
+    rayParams.FilterDescendantsInstances = {LocalPlayer.Character, targetPart.Parent}
+    local ray = Workspace:Raycast(camPos, (targetPos - camPos).Unit * (targetPos - camPos).Magnitude, rayParams)
+    if ray then
+        local hit = ray.Instance
+        if hit:IsA("BasePart") and hit.Transparency >= 1 then
+            return true
+        end
+        if hit:IsA("BasePart") and hit.CanQuery == false then
+            return true
+        end
+        return false
+    end
+    return true
 end
 
--- HSV -> Color3 для радуги
 local function HSVtoColor3(h, s, v)
-	h = h % 1
-	local r, g, b
-	local i = math.floor(h * 6)
-	local f = h * 6 - i
-	local p = v * (1 - s)
-	local q = v * (1 - f * s)
-	local t = v * (1 - (1 - f) * s)
-	local m = i % 6
-	if m == 0 then r, g, b = v, t, p
-	elseif m == 1 then r, g, b = q, v, p
-	elseif m == 2 then r, g, b = p, v, t
-	elseif m == 3 then r, g, b = p, q, v
-	elseif m == 4 then r, g, b = t, p, v
-	elseif m == 5 then r, g, b = v, p, q
-	end
-	return Color3.new(r, g, b)
+    h = h % 1
+    local i = math.floor(h * 6)
+    local f = h * 6 - i
+    local p = v * (1 - s)
+    local q = v * (1 - f * s)
+    local t = v * (1 - (1 - f) * s)
+    local m = i % 6
+    if m == 0 then return Color3.new(v, t, p)
+    elseif m == 1 then return Color3.new(q, v, p)
+    elseif m == 2 then return Color3.new(p, v, t)
+    elseif m == 3 then return Color3.new(p, q, v)
+    elseif m == 4 then return Color3.new(t, p, v)
+    else return Color3.new(v, p, q) end
 end
 
--- Обновление ESP (только если часть видна камерой)
 local function updateESP(player)
-	local data = enemyDrawings[player]
-	if not data then return end
-
-	local char = player.Character
-	if not char then
-		for _, line in ipairs(data.lines) do line.Visible = false end
-		for _, line in ipairs(data.fillLines) do line.Visible = false end
-		return
-	end
-
-	local part = char:FindFirstChild(_G.TargetPart)
-	if not part or not part:IsA("BasePart") then
-		for _, line in ipairs(data.lines) do line.Visible = false end
-		for _, line in ipairs(data.fillLines) do line.Visible = false end
-		return
-	end
-
-	local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
-	if not onScreen then
-		for _, line in ipairs(data.lines) do line.Visible = false end
-		for _, line in ipairs(data.fillLines) do line.Visible = false end
-		return
-	end
-
-	local cf = part.CFrame
-	local half = part.Size / 2
-
-	local corners = {
-		Top1 = (cf * CFrame.new(-half.X,  half.Y, -half.Z)).Position,
-		Top2 = (cf * CFrame.new(-half.X,  half.Y,  half.Z)).Position,
-		Top3 = (cf * CFrame.new( half.X,  half.Y,  half.Z)).Position,
-		Top4 = (cf * CFrame.new( half.X,  half.Y, -half.Z)).Position,
-		Bottom1 = (cf * CFrame.new(-half.X, -half.Y, -half.Z)).Position,
-		Bottom2 = (cf * CFrame.new(-half.X, -half.Y,  half.Z)).Position,
-		Bottom3 = (cf * CFrame.new( half.X, -half.Y,  half.Z)).Position,
-		Bottom4 = (cf * CFrame.new( half.X, -half.Y, -half.Z)).Position,
-	}
-
-	local projected = {}
-	for name, wPos in pairs(corners) do
-		local sPos, _ = Camera:WorldToViewportPoint(wPos)
-		projected[name] = Vector2.new(sPos.X, sPos.Y)
-	end
-
-	-- 12 рёбер
-	local l = data.lines
-	l[1].From, l[1].To = projected.Top1, projected.Top2
-	l[2].From, l[2].To = projected.Top2, projected.Top3
-	l[3].From, l[3].To = projected.Top3, projected.Top4
-	l[4].From, l[4].To = projected.Top4, projected.Top1
-	l[5].From, l[5].To = projected.Bottom1, projected.Bottom2
-	l[6].From, l[6].To = projected.Bottom2, projected.Bottom3
-	l[7].From, l[7].To = projected.Bottom3, projected.Bottom4
-	l[8].From, l[8].To = projected.Bottom4, projected.Bottom1
-	l[9].From, l[9].To = projected.Bottom1, projected.Top1
-	l[10].From, l[10].To = projected.Bottom2, projected.Top2
-	l[11].From, l[11].To = projected.Bottom3, projected.Top3
-	l[12].From, l[12].To = projected.Bottom4, projected.Top4
-	for _, line in ipairs(l) do line.Visible = true end
-
-	-- Заливка (диагонали)
-	if _G.ESP_FillEnabled then
-		local f = data.fillLines
-		f[1].From, f[1].To = projected.Top1, projected.Top3
-		f[2].From, f[2].To = projected.Top2, projected.Top4
-		f[3].From, f[3].To = projected.Bottom1, projected.Bottom3
-		f[4].From, f[4].To = projected.Bottom2, projected.Bottom4
-		f[5].From, f[5].To = projected.Bottom1, projected.Top3
-		f[6].From, f[6].To = projected.Bottom3, projected.Top1
-		for _, line in ipairs(f) do line.Visible = true end
-	else
-		for _, line in ipairs(data.fillLines) do line.Visible = false end
-	end
+    if not useDrawing then return end
+    local data = enemyDrawings[player]
+    if not data then return end
+    local char = player.Character
+    if not char then
+        for _, line in ipairs(data.lines) do line.Visible = false end
+        for _, line in ipairs(data.fillLines) do line.Visible = false end
+        return
+    end
+    local part = char:FindFirstChild(settings.TargetPart)
+    if not part or not part:IsA("BasePart") then
+        for _, line in ipairs(data.lines) do line.Visible = false end
+        for _, line in ipairs(data.fillLines) do line.Visible = false end
+        return
+    end
+    local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
+    if not onScreen then
+        for _, line in ipairs(data.lines) do line.Visible = false end
+        for _, line in ipairs(data.fillLines) do line.Visible = false end
+        return
+    end
+    local cf = part.CFrame
+    local half = part.Size / 2
+    local corners = {
+        Top1 = (cf * CFrame.new(-half.X,  half.Y, -half.Z)).Position,
+        Top2 = (cf * CFrame.new(-half.X,  half.Y,  half.Z)).Position,
+        Top3 = (cf * CFrame.new( half.X,  half.Y,  half.Z)).Position,
+        Top4 = (cf * CFrame.new( half.X,  half.Y, -half.Z)).Position,
+        Bottom1 = (cf * CFrame.new(-half.X, -half.Y, -half.Z)).Position,
+        Bottom2 = (cf * CFrame.new(-half.X, -half.Y,  half.Z)).Position,
+        Bottom3 = (cf * CFrame.new( half.X, -half.Y,  half.Z)).Position,
+        Bottom4 = (cf * CFrame.new( half.X, -half.Y, -half.Z)).Position,
+    }
+    local projected = {}
+    for name, wPos in pairs(corners) do
+        local sPos, _ = Camera:WorldToViewportPoint(wPos)
+        projected[name] = Vector2.new(sPos.X, sPos.Y)
+    end
+    local l = data.lines
+    l[1].From, l[1].To = projected.Top1, projected.Top2
+    l[2].From, l[2].To = projected.Top2, projected.Top3
+    l[3].From, l[3].To = projected.Top3, projected.Top4
+    l[4].From, l[4].To = projected.Top4, projected.Top1
+    l[5].From, l[5].To = projected.Bottom1, projected.Bottom2
+    l[6].From, l[6].To = projected.Bottom2, projected.Bottom3
+    l[7].From, l[7].To = projected.Bottom3, projected.Bottom4
+    l[8].From, l[8].To = projected.Bottom4, projected.Bottom1
+    l[9].From, l[9].To = projected.Bottom1, projected.Top1
+    l[10].From, l[10].To = projected.Bottom2, projected.Top2
+    l[11].From, l[11].To = projected.Bottom3, projected.Top3
+    l[12].From, l[12].To = projected.Bottom4, projected.Top4
+    for _, line in ipairs(l) do line.Visible = true end
+    if settings.ESP_Filled then
+        local f = data.fillLines
+        f[1].From, f[1].To = projected.Top1, projected.Top3
+        f[2].From, f[2].To = projected.Top2, projected.Top4
+        f[3].From, f[3].To = projected.Bottom1, projected.Bottom3
+        f[4].From, f[4].To = projected.Bottom2, projected.Bottom4
+        f[5].From, f[5].To = projected.Bottom1, projected.Top3
+        f[6].From, f[6].To = projected.Bottom3, projected.Top1
+        for _, line in ipairs(f) do line.Visible = true end
+    else
+        for _, line in ipairs(data.fillLines) do line.Visible = false end
+    end
 end
 
--- Keybind
-UIS.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then return end
-	if input.KeyCode == _G.Keybind then
-		_G.Enabled = not _G.Enabled
-		if not _G.Enabled then
-			-- Мгновенно восстанавливаем всё и убираем ESP
-			for _, player in ipairs(Players:GetPlayers()) do
-				if player ~= LocalPlayer then
-					pcall(function() restoreOriginal(player) end)
-				end
-			end
-		end
-	end
-end)
+local function onRenderStep()
+    if not settings.Enabled then return end
+    local fullSize = Vector3.new(settings.Size, settings.Size, settings.Size)
+    local isHead = (settings.TargetPart == "Head")
 
--- Главный цикл
-RunService.RenderStepped:Connect(function()
-	local fullSize = Vector3.new(_G.HeadSize, _G.HeadSize, _G.HeadSize)
-	local isHead = (_G.TargetPart == "Head")
+    local rainbowColor
+    if settings.Rainbow and useDrawing then
+        local hue = (tick() * settings.RainbowSpeed) % 1
+        rainbowColor = HSVtoColor3(hue, 1, 1)
+    end
 
-	-- Вычисляем текущий цвет радуги, если нужно
-	local rainbowColor
-	if _G.Rainbow then
-		local hue = (tick() * _G.RainbowSpeed) % 1
-		rainbowColor = HSVtoColor3(hue, 1, 1)
-	end
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            pcall(function()
+                local char = player.Character
+                if not char then
+                    removeDrawings(player)
+                    originalProperties[player] = nil
+                    return
+                end
+                local part = char:FindFirstChild(settings.TargetPart)
+                if not part then
+                    removeDrawings(player)
+                    originalProperties[player] = nil
+                    return
+                end
 
-	for _, player in ipairs(Players:GetPlayers()) do
-		if player ~= LocalPlayer then
-			pcall(function()
-				local char = player.Character
-				if not char then
-					removeDrawings(player)
-					originalProperties[player] = nil
-					return
-				end
+                saveOriginal(player, part)
 
-				local part = char:FindFirstChild(_G.TargetPart)
-				if not part then
-					removeDrawings(player)
-					originalProperties[player] = nil
-					return
-				end
+                local desiredSize = fullSize
 
-				-- Сохраняем исходные свойства однократно
-				saveOriginal(player, part)
+                if settings.Legit then
+                    local hrp = char:FindFirstChild("HumanoidRootPart")
+                    local speed = hrp and hrp.Velocity.Magnitude or 0
+                    local factor = math.clamp(speed / 16, 0, 1)
+                    if factor < 1 then
+                        desiredSize = originalProperties[player].Size:Lerp(fullSize, factor)
+                    end
+                    if not isTargetVisibleLegit(part) then
+                        desiredSize = originalProperties[player].Size
+                    end
+                end
 
-				if _G.Enabled then
-					local desiredSize = fullSize
+                if settings.SeatCheck then
+                    local humanoid = char:FindFirstChildOfClass("Humanoid")
+                    if humanoid and humanoid.SeatPart then
+                        desiredSize = originalProperties[player].Size
+                    end
+                end
 
-					if _G.LegitMode then
-						-- Определяем скорость (полная Velocity)
-						local hrp = char:FindFirstChild("HumanoidRootPart")
-						local speed = hrp and hrp.Velocity.Magnitude or 0
-						local factor = math.clamp(speed / _G.ReferenceSpeed, 0, 1)
+                part.Size = desiredSize
+                part.CanCollide = false
+                if isHead then part.Massless = true end
+                part.Transparency = 1.0  -- часть невидима
 
-						-- Проверка видимости
-						local visible = true
-						if _G.LegitCheckVisibility then
-							local ok, result = pcall(function() return isTargetVisible(part) end)
-							visible = ok and result
-						end
+                if settings.ESP_Enabled then
+                    initDrawings(player)
+                    updateESP(player)
 
-						if visible then
-							local orig = originalProperties[player].Size
-							desiredSize = orig:Lerp(fullSize, factor)
-						else
-							desiredSize = originalProperties[player].Size
-						end
-					end
+                    local data = enemyDrawings[player]
+                    if data then
+                        for _, line in ipairs(data.lines) do
+                            if settings.Rainbow and (table.find(settings.RainbowTargets, "Outline") or table.find(settings.RainbowTargets, "Both")) then
+                                line.Color = rainbowColor
+                            else
+                                line.Color = settings.ESP_OutlineColor
+                            end
+                            line.Thickness = settings.ESP_Thickness
+                            line.Transparency = settings.ESP_Transparency
+                        end
+                        for _, line in ipairs(data.fillLines) do
+                            if settings.Rainbow and (table.find(settings.RainbowTargets, "Fill") or table.find(settings.RainbowTargets, "Both")) then
+                                line.Color = rainbowColor
+                            else
+                                line.Color = settings.ESP_FillColor
+                            end
+                            line.Thickness = settings.ESP_Thickness
+                            line.Transparency = settings.ESP_Transparency
+                        end
+                    end
+                else
+                    removeDrawings(player)
+                end
+            end)
+        end
+    end
+end
 
-					-- SeatCheck: если игрок сидит, не увеличиваем хитбокс
-					if _G.SeatCheck then
-						local humanoid = char:FindFirstChildOfClass("Humanoid")
-						if humanoid and humanoid.SeatPart then
-							desiredSize = originalProperties[player].Size
-						end
-					end
+function HitboxModule.Start(customSettings)
+    if customSettings then
+        for k, v in pairs(customSettings) do
+            if settings[k] ~= nil then
+                settings[k] = v
+            end
+        end
+    end
+    settings.Enabled = true
+    if not connection then
+        connection = RunService.RenderStepped:Connect(onRenderStep)
+    end
+end
 
-					-- Мгновенная установка размера
-					part.Size = desiredSize
-					part.CanCollide = false
-					if isHead then
-						part.Massless = true
-					end
+function HitboxModule.Stop()
+    settings.Enabled = false
+    if connection then
+        connection:Disconnect()
+        connection = nil
+    end
+    -- Восстанавливаем всех
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            pcall(function() restoreOriginal(player) end)
+        end
+    end
+end
 
-					-- Обновляем ESP (если часть видна камерой)
-					if _G.ESP_Enabled then
-						initDrawings(player)
-						updateESP(player)
+function HitboxModule.UpdateSettings(newSettings)
+    for k, v in pairs(newSettings) do
+        if settings[k] ~= nil then
+            settings[k] = v
+        end
+    end
+    -- Если ESP выключен, убираем рисунки
+    if not settings.ESP_Enabled then
+        for player, _ in pairs(enemyDrawings) do
+            removeDrawings(player)
+        end
+    end
+end
 
-						-- Применяем цвета с учётом радуги
-						local data = enemyDrawings[player]
-						if data then
-							local what = _G.WhatRainbow or "Both"
-							local rainbow = _G.Rainbow
+function HitboxModule.Cleanup()
+    HitboxModule.Stop()
+    for player, _ in pairs(enemyDrawings) do
+        removeDrawings(player)
+    end
+    originalProperties = {}
+end
 
-							for _, line in ipairs(data.lines) do
-								if rainbow and (what == "Both" or what == "Outline") then
-									line.Color = rainbowColor
-								else
-									line.Color = _G.ESP_Color
-								end
-								line.Thickness = _G.ESP_Thickness
-								line.Transparency = _G.ESP_Transparency
-							end
-							for _, line in ipairs(data.fillLines) do
-								if rainbow and (what == "Both" or what == "Fill") then
-									line.Color = rainbowColor
-								else
-									line.Color = _G.ESP_FillColor
-								end
-								line.Thickness = _G.ESP_Thickness
-								line.Transparency = _G.ESP_FillTransparency
-							end
-						end
-					else
-						removeDrawings(player)
-					end
-				else
-					-- Чит выключен — если ещё не восстановили, мгновенно восстанавливаем
-					if originalProperties[player] then
-						restoreOriginal(player)
-					end
-				end
-			end)
-		end
-	end
-end)
-
--- Очистка при выходе игрока
+-- Автоматическая очистка при выходе игрока
 Players.PlayerRemoving:Connect(function(player)
-	removeDrawings(player)
-	originalProperties[player] = nil
+    removeDrawings(player)
+    originalProperties[player] = nil
 end)
 
 -- Очистка при телепорте
 LocalPlayer.OnTeleport:Connect(function()
-	for player, _ in pairs(enemyDrawings) do
-		removeDrawings(player)
-	end
-	originalProperties = {}
+    HitboxModule.Cleanup()
 end)
+
+return HitboxModule
